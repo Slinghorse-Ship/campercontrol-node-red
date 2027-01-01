@@ -1,0 +1,378 @@
+index,type,directTargets,structuralSCC,directSCC,feedbackSCC,interval_s,exec_timeout_s,contextWrites,append,prune,timers,uiReplay,guardedUI
+1,tab,,,,,,,0,0,0,0,,False
+2,ui-base,,,,,,,0,0,0,0,,False
+3,ui-theme,,,,,,,0,0,0,0,,False
+4,ui-page,,,,,,,0,0,0,0,,False
+5,ui-group,,,,,,,0,0,0,0,,False
+6,serial-port,,,,,,,0,0,0,0,,False
+7,ui-page,,,,,,,0,0,0,0,,False
+8,ui-group,,,,,,,0,0,0,0,,False
+9,ui-page,,,,,,,0,0,0,0,,False
+10,ui-group,,,,,,,0,0,0,0,,False
+11,victron-client,,,,,,,0,0,0,0,,False
+12,ui-page,,,,,,,0,0,0,0,,False
+13,ui-group,,,,,,,0,0,0,0,,False
+14,ui-page,,,,,,,0,0,0,0,,False
+15,ui-group,,,,,,,0,0,0,0,,False
+16,ui-page,,,,,,,0,0,0,0,,False
+17,ui-group,,,,,,,0,0,0,0,,False
+18,ui-page,,,,,,,0,0,0,0,,False
+19,ui-group,,,,,,,0,0,0,0,,False
+20,websocket-listener,,,,,,,0,0,0,0,,False
+21,websocket-client,,,,,,,0,0,0,0,,False
+22,comment,,,,,,,0,0,0,0,,False
+23,inject,27,,,,10,,0,0,0,0,,False
+24,inject,53,,,,5,,0,0,0,0,,False
+25,inject,53,,,,,,0,0,0,0,,False
+26,ui-template,27,1,,,,,0,0,0,1,True,True
+27,function,53 26 28 237,1,1,1,,,6,1,2,0,,False
+28,ui-template,27,1,,,,,0,0,0,1,True,True
+29,delay,31,,,1,,,0,0,0,0,,False
+30,serial in,53,,,1,,,0,0,0,0,,False
+31,serial out,,,,1,,,0,0,0,0,,False
+32,function,27 33,1,1,1,,,1,0,0,0,,False
+33,debug,,,,,,,0,0,0,0,,False
+34,inject,27,,,,,,0,0,0,0,,False
+35,victron-input-battery,36,,,,,,0,0,0,0,,False
+36,function,27 260,,,,,,0,0,0,0,,False
+37,victron-input-battery,38,,,,,,0,0,0,0,,False
+38,function,27 261,,,,,,0,0,0,0,,False
+39,comment,,,,,,,0,0,0,0,,False
+40,comment,,,,,,,0,0,0,0,,False
+41,inject,42,,,,30,,0,0,0,0,,False
+42,function,43 47 56,2,2,2,,,4,0,2,0,,False
+43,exec,44 45,,,,,10,0,0,0,0,,False
+44,function,47,,,,,,2,0,2,0,,False
+45,catch,46,,,,,,0,0,0,0,,False
+46,function,47,,,,,,2,0,0,0,,False
+47,ui-template,,,,,,,0,0,1,0,True,True
+48,function,42,,,,,,2,2,9,0,,False
+49,function,47 42,2,2,2,,,1,0,0,0,,False
+50,comment,,,,,,,0,0,0,0,,False
+51,inject,53,,,,,,0,0,0,0,,False
+52,inject,53,,,,10,,0,0,0,0,,False
+53,function,29 27 32 31,1,1,1,,,2,1,0,0,,False
+54,udp in,48,,,,,,0,0,0,0,,False
+55,udp out,,,,,,,0,0,0,0,,False
+56,function,55 262 57 58,2,2,2,,,0,0,0,0,,False
+57,delay,55 262,,,,,,0,0,0,0,,False
+58,delay,49,2,2,2,,,0,0,0,0,,False
+59,comment,,,,,,,0,0,0,0,,False
+60,ui-template,224,3,,,,,0,0,0,0,True,True
+61,function,65 68 71 74 77 80 83 86 89 92 95 98 101 106 109 112 115 60,3,,3,,,4,0,2,0,,False
+62,inject,224,,,,,,0,0,0,0,,False
+63,victron-input-switch,64,,,3,,,0,0,0,0,,False
+64,function,224 121,,,3,,,0,0,0,0,,False
+65,victron-output-switch,,,,3,,,0,0,0,0,,False
+66,victron-input-switch,67,,,3,,,0,0,0,0,,False
+67,function,224 121,,,3,,,0,0,0,0,,False
+68,victron-output-switch,,,,3,,,0,0,0,0,,False
+69,victron-input-switch,70,,,3,,,0,0,0,0,,False
+70,function,224 121,,,3,,,0,0,0,0,,False
+71,victron-output-switch,,,,3,,,0,0,0,0,,False
+72,victron-input-switch,73,,,3,,,0,0,0,0,,False
+73,function,224 121,,,3,,,0,0,0,0,,False
+74,victron-output-switch,,,,3,,,0,0,0,0,,False
+75,victron-input-switch,76,,,3,,,0,0,0,0,,False
+76,function,224 121 282,,,3,,,0,0,0,0,,False
+77,victron-output-switch,,,,3,,,0,0,0,0,,False
+78,victron-input-switch,79,,,3,,,0,0,0,0,,False
+79,function,224 121,,,3,,,0,0,0,0,,False
+80,victron-output-switch,,,,3,,,0,0,0,0,,False
+81,victron-input-switch,82,,,3,,,0,0,0,0,,False
+82,function,224 121,,,3,,,0,0,0,0,,False
+83,victron-output-switch,,,,3,,,0,0,0,0,,False
+84,victron-input-switch,85,,,3,,,0,0,0,0,,False
+85,function,224 121,,,3,,,0,0,0,0,,False
+86,victron-output-switch,,,,3,,,0,0,0,0,,False
+87,victron-input-switch,88,,,3,,,0,0,0,0,,False
+88,function,224 121,,,3,,,0,0,0,0,,False
+89,victron-output-switch,,,,3,,,0,0,0,0,,False
+90,victron-input-switch,91,,,3,,,0,0,0,0,,False
+91,function,224 121,,,3,,,0,0,0,0,,False
+92,victron-output-switch,,,,3,,,0,0,0,0,,False
+93,victron-input-switch,94,,,3,,,0,0,0,0,,False
+94,function,61 121,,,3,,,0,0,0,0,,False
+95,victron-output-switch,,,,3,,,0,0,0,0,,False
+96,victron-input-switch,97,,,3,,,0,0,0,0,,False
+97,function,224 121,,,3,,,0,0,0,0,,False
+98,victron-output-switch,,,,3,,,0,0,0,0,,False
+99,victron-input-switch,100,,,3,,,0,0,0,0,,False
+100,function,224 121,,,3,,,0,0,0,0,,False
+101,victron-output-switch,,,,3,,,0,0,0,0,,False
+102,victron-input-switch,103,,,,,,0,0,0,0,,False
+103,function,61 121,,,,,,0,0,0,0,,False
+104,victron-input-switch,105,,,3,,,0,0,0,0,,False
+105,function,224 121,,,3,,,0,0,0,0,,False
+106,victron-output-switch,,,,3,,,0,0,0,0,,False
+107,victron-input-switch,108,,,3,,,0,0,0,0,,False
+108,function,224 121,,,3,,,0,0,0,0,,False
+109,victron-output-switch,,,,3,,,0,0,0,0,,False
+110,victron-input-switch,111,,,3,,,0,0,0,0,,False
+111,function,61 121,,,3,,,0,0,0,0,,False
+112,victron-output-switch,,,,3,,,0,0,0,0,,False
+113,victron-input-switch,114,,,3,,,0,0,0,0,,False
+114,function,224 121,,,3,,,0,0,0,0,,False
+115,victron-output-switch,,,,3,,,0,0,0,0,,False
+116,comment,,,,,,,0,0,0,0,,False
+117,comment,,,,,,,0,0,0,0,,False
+118,comment,,,,,,,0,0,0,0,,False
+119,inject,123,,,,,,0,0,0,0,,False
+120,inject,122,,,,10,,0,0,0,0,,False
+121,delay,122,,,,,,0,0,0,0,,False
+122,delay,124,1,,,,,0,0,0,0,,False
+123,function,128 256 122 233 237 309,1,,4,,,1,2,12,0,,False
+124,function,125 126 127,1,,,,,8,15,20,0,,False
+125,ui-template,257,1,,,,,0,4,9,0,True,True
+126,ui-template,257,1,,,,,0,0,0,0,True,True
+127,ui-template,257,1,,,,,0,0,2,0,True,True
+128,ui-template,123,1,,,,,0,0,1,0,True,True
+129,victron-input-battery,130,,,,,,0,0,0,0,,False
+130,change,209,,,,,,0,0,0,0,,False
+131,victron-input-system,132,,,,,,0,0,0,0,,False
+132,change,209,,,,,,0,0,0,0,,False
+133,victron-input-battery,134,,,,,,0,0,0,0,,False
+134,change,209,,,,,,0,0,0,0,,False
+135,victron-input-battery,136,,,,,,0,0,0,0,,False
+136,change,209,,,,,,0,0,0,0,,False
+137,victron-input-battery,138,,,,,,0,0,0,0,,False
+138,change,209,,,,,,0,0,0,0,,False
+139,victron-input-battery,140,,,,,,0,0,0,0,,False
+140,change,209,,,,,,0,0,0,0,,False
+141,victron-input-system,142,,,,,,0,0,0,0,,False
+142,change,209,,,,,,0,0,0,0,,False
+143,victron-input-solarcharger,144,,,,,,0,0,0,0,,False
+144,change,209,,,,,,0,0,0,0,,False
+145,victron-input-solarcharger,146,,,,,,0,0,0,0,,False
+146,change,209,,,,,,0,0,0,0,,False
+147,victron-input-solarcharger,148,,,,,,0,0,0,0,,False
+148,change,209,,,,,,0,0,0,0,,False
+149,victron-input-solarcharger,150,,,,,,0,0,0,0,,False
+150,change,209,,,,,,0,0,0,0,,False
+151,victron-input-solarcharger,152,,,,,,0,0,0,0,,False
+152,change,209,,,,,,0,0,0,0,,False
+153,victron-input-solarcharger,154,,,,,,0,0,0,0,,False
+154,change,209,,,,,,0,0,0,0,,False
+155,victron-input-solarcharger,156,,,,,,0,0,0,0,,False
+156,change,209,,,,,,0,0,0,0,,False
+157,victron-input-solarcharger,158,,,,,,0,0,0,0,,False
+158,change,209,,,,,,0,0,0,0,,False
+159,victron-input-solarcharger,160,,,,,,0,0,0,0,,False
+160,change,209,,,,,,0,0,0,0,,False
+161,victron-input-solarcharger,162,,,,,,0,0,0,0,,False
+162,change,209,,,,,,0,0,0,0,,False
+163,victron-input-solarcharger,164,,,,,,0,0,0,0,,False
+164,change,209,,,,,,0,0,0,0,,False
+165,victron-input-solarcharger,166,,,,,,0,0,0,0,,False
+166,change,209,,,,,,0,0,0,0,,False
+167,victron-input-custom,168,,,,,,0,0,0,0,,False
+168,change,209,,,,,,0,0,0,0,,False
+169,victron-input-custom,170,,,,,,0,0,0,0,,False
+170,change,209,,,,,,0,0,0,0,,False
+171,victron-input-system,172,,,,,,0,0,0,0,,False
+172,change,209,,,,,,0,0,0,0,,False
+173,victron-input-custom,174,,,,,,0,0,0,0,,False
+174,change,209,,,,,,0,0,0,0,,False
+175,victron-input-vebus,176,,,,,,0,0,0,0,,False
+176,change,209,,,,,,0,0,0,0,,False
+177,victron-input-vebus,178,,,,,,0,0,0,0,,False
+178,change,209,,,,,,0,0,0,0,,False
+179,victron-input-vebus,180,,,,,,0,0,0,0,,False
+180,change,209,,,,,,0,0,0,0,,False
+181,victron-input-vebus,182,,,,,,0,0,0,0,,False
+182,change,209,,,,,,0,0,0,0,,False
+183,victron-input-vebus,184,,,,,,0,0,0,0,,False
+184,change,209,,,,,,0,0,0,0,,False
+185,victron-input-vebus,186,,,,,,0,0,0,0,,False
+186,change,209,,,,,,0,0,0,0,,False
+187,victron-input-vebus,188,,,,,,0,0,0,0,,False
+188,change,209,,,,,,0,0,0,0,,False
+189,victron-input-vebus,190,,,,,,0,0,0,0,,False
+190,change,209,,,,,,0,0,0,0,,False
+191,victron-input-vebus,192,,,,,,0,0,0,0,,False
+192,change,209,,,,,,0,0,0,0,,False
+193,victron-input-vebus,194,,,,,,0,0,0,0,,False
+194,change,209,,,,,,0,0,0,0,,False
+195,victron-input-vebus,196,,,,,,0,0,0,0,,False
+196,change,209,,,,,,0,0,0,0,,False
+197,victron-input-vebus,198,,,,,,0,0,0,0,,False
+198,change,209,,,,,,0,0,0,0,,False
+199,victron-input-system,200,,,,,,0,0,0,0,,False
+200,change,209,,,,,,0,0,0,0,,False
+201,victron-input-vebus,202,,,,,,0,0,0,0,,False
+202,change,209,,,,,,0,0,0,0,,False
+203,victron-input-vebus,204,,,,,,0,0,0,0,,False
+204,change,209,,,,,,0,0,0,0,,False
+205,victron-input-vebus,206,,,,,,0,0,0,0,,False
+206,change,209,,,,,,0,0,0,0,,False
+207,victron-input-vebus,208,,,,,,0,0,0,0,,False
+208,change,209,,,,,,0,0,0,0,,False
+209,function,122,,,,,,1,0,0,0,,False
+210,link in,211,,,,,,0,0,0,0,,False
+211,function,122,,,,,,1,0,0,0,,False
+212,link out,213,1,1,1,,,0,0,0,0,,False
+213,link in,214,1,1,1,,,0,0,0,0,,False
+214,function,304 215,1,1,1,,,1,0,0,0,,False
+215,websocket out,,,,,,,0,0,0,0,,False
+216,websocket in,217,,,,,,0,0,0,0,,False
+217,function,122 237,1,1,1,,,2,0,0,0,,False
+218,inject,215,,,,30,,0,0,0,0,,False
+219,inject,220,,,,60,,0,0,0,0,,False
+220,function,221,,,,,,0,0,0,0,,False
+221,exec,217,,,,,10,0,0,0,0,,False
+222,comment,,,,,,,0,0,0,0,,False
+223,trigger,224,3,3,3,,,0,0,0,0,,False
+224,function,61 223,3,3,3,,,5,3,0,0,,False
+225,comment,,,,,,,0,0,0,0,,False
+226,victron-input-relay,227,,,5,,,0,0,0,0,,False
+227,change,233,,,5,,,0,0,0,0,,False
+228,victron-input-relay,229,,,5,,,0,0,0,0,,False
+229,change,233,,,5,,,0,0,0,0,,False
+230,inject,231,,,,10,,0,0,0,0,,False
+231,exec,232,,,,,5,0,0,0,0,,False
+232,function,233,,,,,,0,0,0,0,,False
+233,function,234 235 122,1,,5,,,1,0,0,0,,False
+234,victron-output-relay,,,,5,,,0,0,0,0,,False
+235,victron-output-relay,,,,5,,,0,0,0,0,,False
+236,comment,,,,,,,0,0,0,0,,False
+237,function,27 212 224 122,1,1,1,,,1,10,0,0,,False
+238,comment,,,,,,,0,0,0,0,,False
+239,function,256,,,,,,0,0,0,0,,False
+240,http in,239,,,,,,0,0,0,0,,False
+241,http in,123,,,,,,0,0,0,0,,False
+242,http in,123,,,,,,0,0,0,0,,False
+243,http in,257,,,,,,0,0,0,0,,False
+244,http in,245,,,,,,0,0,0,0,,False
+245,change,255,,,,,,0,0,0,0,,False
+246,http in,247,,,,,,0,0,0,0,,False
+247,change,255,,,,,,0,0,0,0,,False
+248,http in,249,,,,,,0,0,0,0,,False
+249,change,255,,,,,,0,0,0,0,,False
+250,http in,251,,,,,,0,0,0,0,,False
+251,change,255,,,,,,0,0,0,0,,False
+252,http in,253,,,,,,0,0,0,0,,False
+253,change,255,,,,,,0,0,0,0,,False
+254,http in,123,,,,,,0,0,0,0,,False
+255,function,256,,,,,,0,0,3,0,,False
+256,http response,,,,,,,0,0,0,0,,False
+257,function,224 27 258 212 123 256 122 288 273 303,1,,,,,4,7,5,0,,False
+258,victron-output-vebus,,,,,,,0,0,0,0,,False
+259,comment,,,,,,,0,0,0,0,,False
+260,change,209,,,,,,0,0,0,0,,False
+261,change,209,,,,,,0,0,0,0,,False
+262,udp out,,,,,,,0,0,0,0,,False
+263,http in,264,,,,,,0,0,0,0,,False
+264,change,267,,,,,,0,0,0,0,,False
+265,http in,266,,,,,,0,0,0,0,,False
+266,change,267,,,,,,0,0,0,0,,False
+267,file in,268,,,,,,0,0,0,0,,False
+268,http response,,,,,,,0,0,0,0,,False
+269,ui-template,273,1,,,,,0,0,0,1,True,True
+270,inject,332,,,,60,,0,0,0,0,,False
+271,exec,272 333,1,,,,25,0,0,0,0,,False
+272,function,269 125,1,,,,,3,0,2,0,,False
+273,function,274 276 278 279 332 269 125 359 360 361 367,1,,,,,2,0,3,0,,False
+274,exec,275,1,,,,5,0,0,0,0,,False
+275,delay,271,1,,,,,0,0,0,0,,False
+276,exec,277,1,,,,5,0,0,0,0,,False
+277,delay,271,1,,,,,0,0,0,0,,False
+278,exec,,,,,,5,0,0,0,0,,False
+279,exec,,,,,,5,0,0,0,0,,False
+280,comment,,,,,,,0,0,0,0,,False
+281,inject,283,,,,60,,0,0,0,0,,False
+282,function,283 122,,,,,,1,0,0,0,,False
+283,function,284,,,,,,0,0,0,0,,False
+284,exec,285 286,,,,,12,0,0,0,0,,False
+285,function,122,,,,,,2,0,2,0,,False
+286,function,122,,,,,,1,0,0,0,,False
+287,comment,,,,,,,0,0,0,0,,False
+288,victron-output-alternator,,,,,,,0,0,0,0,,False
+289,victron-input-custom,290,,,,,,0,0,0,0,,False
+290,change,209,,,,,,0,0,0,0,,False
+291,victron-input-custom,292,,,,,,0,0,0,0,,False
+292,change,209,,,,,,0,0,0,0,,False
+293,victron-input-custom,294,,,,,,0,0,0,0,,False
+294,change,209,,,,,,0,0,0,0,,False
+295,victron-input-custom,296,,,,,,0,0,0,0,,False
+296,change,209,,,,,,0,0,0,0,,False
+297,victron-input-custom,298,,,,,,0,0,0,0,,False
+298,change,209,,,,,,0,0,0,0,,False
+299,victron-input-custom,300,,,,,,0,0,0,0,,False
+300,change,209,,,,,,0,0,0,0,,False
+301,victron-input-custom,302,,,,,,0,0,0,0,,False
+302,change,209,,,,,,0,0,0,0,,False
+303,victron-output-custom,,,,,,,0,0,0,0,,False
+304,exec,217,1,1,1,,10,0,0,0,0,,False
+305,victron-input-custom,306,,,,,,0,0,0,0,,False
+306,function,122,,,,,,1,0,1,0,,False
+307,victron-input-custom,308,,,4,,,0,0,0,0,,False
+308,function,123,,,4,,,0,0,0,0,,False
+309,victron-output-custom,,,,4,,,0,0,0,0,,False
+310,victron-input-temperature,311,,,,,,0,0,0,0,,False
+311,change,330,,,,,,0,0,0,0,,False
+312,victron-input-custom,313,,,,,,0,0,0,0,,False
+313,change,330,,,,,,0,0,0,0,,False
+314,victron-input-custom,315,,,,,,0,0,0,0,,False
+315,change,330,,,,,,0,0,0,0,,False
+316,victron-input-custom,317,,,,,,0,0,0,0,,False
+317,change,330,,,,,,0,0,0,0,,False
+318,victron-input-custom,319,,,,,,0,0,0,0,,False
+319,change,330,,,,,,0,0,0,0,,False
+320,victron-input-temperature,321,,,,,,0,0,0,0,,False
+321,change,330,,,,,,0,0,0,0,,False
+322,victron-input-custom,323,,,,,,0,0,0,0,,False
+323,change,330,,,,,,0,0,0,0,,False
+324,victron-input-custom,325,,,,,,0,0,0,0,,False
+325,change,330,,,,,,0,0,0,0,,False
+326,victron-input-custom,327,,,,,,0,0,0,0,,False
+327,change,330,,,,,,0,0,0,0,,False
+328,victron-input-custom,329,,,,,,0,0,0,0,,False
+329,change,330,,,,,,0,0,0,0,,False
+330,function,27,,,,,,3,0,1,0,,False
+331,comment,,,,,,,0,0,0,0,,False
+332,function,271,1,,,,,2,0,0,0,,False
+333,function,,,,,,,2,0,0,0,,False
+334,victron-input-alternator,335,,,,,,0,0,0,0,,False
+335,change,209,,,,,,0,0,0,0,,False
+336,victron-input-alternator,337,,,,,,0,0,0,0,,False
+337,change,209,,,,,,0,0,0,0,,False
+338,victron-input-alternator,339,,,,,,0,0,0,0,,False
+339,change,209,,,,,,0,0,0,0,,False
+340,victron-input-alternator,341,,,,,,0,0,0,0,,False
+341,change,209,,,,,,0,0,0,0,,False
+342,victron-input-alternator,343,,,,,,0,0,0,0,,False
+343,change,209,,,,,,0,0,0,0,,False
+344,victron-input-alternator,345,,,,,,0,0,0,0,,False
+345,change,209,,,,,,0,0,0,0,,False
+346,victron-input-alternator,347,,,,,,0,0,0,0,,False
+347,change,209,,,,,,0,0,0,0,,False
+348,victron-input-alternator,349,,,,,,0,0,0,0,,False
+349,change,209,,,,,,0,0,0,0,,False
+350,victron-input-custom,351,,,,,,0,0,0,0,,False
+351,change,358,,,,,,0,0,0,0,,False
+352,victron-input-custom,353,,,,,,0,0,0,0,,False
+353,change,358,,,,,,0,0,0,0,,False
+354,victron-input-custom,355,,,,,,0,0,0,0,,False
+355,change,358,,,,,,0,0,0,0,,False
+356,victron-input-custom,357,,,,,,0,0,0,0,,False
+357,change,358,,,,,,0,0,0,0,,False
+358,function,269 125 122,1,,,,,2,1,6,0,,False
+359,victron-output-custom,,,,,,,0,0,0,0,,False
+360,victron-output-custom,,,,,,,0,0,0,0,,False
+361,delay,358,1,,,,,0,0,0,0,,False
+362,inject,363,,,,60,,0,0,0,0,,False
+363,http request,364 365,,,,,,0,0,0,0,,False
+364,function,358,,,,,,1,0,0,0,,False
+365,catch,366,,,,,,0,0,0,0,,False
+366,function,358,,,,,,1,0,0,0,,False
+367,function,368 269 125,1,,,,,1,0,1,0,,False
+368,http request,369 370,1,,,,,0,0,0,0,,False
+369,function,269 125 360 361,1,,,,,2,0,0,0,,False
+370,catch,371,1,,,,,0,0,0,0,,False
+371,function,269 125,1,,,,,1,0,0,0,,False
+372,comment,,,,,,,0,0,0,0,,False
+373,tab,,,,,,,0,0,0,0,,False
+374,ui-page,,,,,,,0,0,0,0,,False
+375,ui-group,,,,,,,0,0,0,0,,False
+376,ui-template,377,4,,,,,0,0,0,1,False,True
+377,camper-orion,376,4,,,,,0,0,0,0,,False

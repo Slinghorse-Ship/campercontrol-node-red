@@ -1,0 +1,945 @@
+diff --git a/cerbo-service/campercontrol-dbus.py b/cerbo-service/campercontrol-dbus.py
+index 8dbe37f..d6fbe92 100644
+--- a/cerbo-service/campercontrol-dbus.py
++++ b/cerbo-service/campercontrol-dbus.py
+@@ -43 +43 @@ MAX_FRAGMENT_BYTES = 128 * 1024
+-STATE_SECTIONS = ("ui", "energy", "water", "climate", "lights", "vehicle", "power", "operations")
++STATE_SECTIONS = ("ui", "energy", "water", "climate", "lights", "vehicle", "power", "operations", "sharing")
+@@ -79,0 +80,17 @@ def _without_volatile(value: Any) -> Any:
++def sharing_status(state: dict) -> dict:
++    """Export sampled flags only. Never copy network addresses, profiles or credentials."""
++    system = state.get("system")
++    data = system.get("service") if isinstance(system, dict) else None
++    if not isinstance(data, dict):
++        return {}
++    sample = data.get("timestamp")
++    if type(sample) not in (int, str) or not str(sample).isascii() or not str(sample).isdigit() or len(str(sample)) != 10:
++        return {}
++    result = {"sample": int(sample)}
++    for key in ("forwarding", "bridge_forward", "nat_eth0", "nat_wlan0", "ap_dns", "route_present", "internet_reachable"):
++        value = data.get(key)
++        if type(value) in (int, str) and str(value) in ("0", "1"):
++            result[key] = int(value)
++    return result
++
++
+@@ -87 +104 @@ def compact_state(state: Any) -> dict[str, str]:
+-        value = _without_volatile(state.get(section, {}))
++        value = sharing_status(state) if section == "sharing" else _without_volatile(state.get(section, {}))
+diff --git a/flows/CamperControl_NodeRED.json b/flows/CamperControl_NodeRED.json
+index 3e44361..919f102 100644
+--- a/flows/CamperControl_NodeRED.json
++++ b/flows/CamperControl_NodeRED.json
+@@ -1063 +1063 @@
+-    "func": "const warnRateLimited = (key, text) => {\n    const now = Date.now();\n    const previous = Number(context.get(key) || 0);\n    if (now - previous < 60000) return;\n    context.set(key, now);\n    node.warn(text);\n};\nconst crc = bytes => {\n    let value = 0xffff;\n    for (const byte of bytes) {\n        value ^= byte;\n        for (let bit = 0; bit < 8; bit++) {\n            value = (value & 1) ? (value >>> 1) ^ 0xa001 : value >>> 1;\n        }\n    }\n    return value;\n};\n\nconst packet = hex => {\n    const bytes = Array.from(Buffer.from(hex, 'hex'));\n    const value = crc(bytes);\n    bytes.push((value >>> 8) & 0xff, value & 0xff);\n    return Buffer.from(bytes);\n};\n\nconst asBuffer = payload => {\n    if (Buffer.isBuffer(payload)) return payload;\n    const hex = String(payload == null ? '' : payload).replace(/\\s/g, '');\n    if (!hex || hex.length % 2 || !/^[0-9a-f]+$/i.test(hex)) return null;\n    return Buffer.from(hex, 'hex');\n};\n\nconst validPacket = incoming => {\n    if (!incoming || incoming.length < 7 || incoming[0] !== 0xaa) return false;\n    const expected = crc(incoming.subarray(0, incoming.length - 2));\n    return incoming[incoming.length - 2] === ((expected >>> 8) & 0xff) && incoming[incoming.length - 1] === (expected & 0xff);\n};\n\nconst freshSession = () => ({\n    ready: false,\n    stage: 0,\n    status: 'Warte auf Initialisierung',\n    attempt: 0,\n    lastAttempt: 0,\n    lastRx: 0\n});\n\nlet session = flow.get('autotermSession') || freshSession();\nconst now = Date.now();\nconst info = () => ({\n    topic: 'session',\n    payload: {\n        ready: session.ready === true,\n        stage: Number(session.stage || 0),\n        status: String(session.status || ''),\n        attempt: Number(session.attempt || 0),\n        lastRx: Number(session.lastRx || 0)\n    }\n});\nconst save = () => flow.set('autotermSession', session);\nconst start = () => {\n    session.ready = false;\n    session.stage = 1;\n    session.status = 'Initialisierung 1/2';\n    session.attempt = Number(session.attempt || 0) + 1;\n    session.lastAttempt = now;\n    save();\n    return [{ topic: 'autoterm.init', payload: packet('AA03000004') }, info(), null, null];\n};\n\nif (msg.topic === 'session.start') {\n    session = freshSession();\n    return start();\n}\n\nif (msg.topic === 'session.tick') {\n    if (session.ready && now - Number(session.lastRx || 0) > 25000) {\n        session.ready = false;\n        session.stage = 0;\n        session.status = 'Kommunikation unterbrochen – Initialisierung wird wiederholt';\n        save();\n    }\n    if (!session.ready && now - Number(session.lastAttempt || 0) >= 8000) return start();\n    return [null, null, null, null];\n}\n\nif (msg.topic === 'autoterm.tx') {\n    const outgoing = asBuffer(msg.payload);\n    if (!outgoing) {\n        warnRateLimited('_autotermTxWarnAt', 'Ungültiger AUTOTERM-Sendepuffer verworfen');\n        return [null, null, null, null];\n    }\n    const outgoingCommand = outgoing.length >= 5 ? outgoing[4] : -1;\n    if (outgoingCommand === 0x03) {\n        msg.topic = 'autoterm.stop';\n        msg.payload = outgoing;\n        session.status = 'Stopp wird gesendet';\n        save();\n        return [{ reset: true, topic: 'autoterm.reset' }, info(), null, msg];\n    }\n    const diagnosticProbe = outgoingCommand === 0x0f || outgoingCommand === 0x06;\n    if (!session.ready && !diagnosticProbe) {\n        session.status = 'Initialisierung läuft – Bedienbefehl noch gesperrt';\n        save();\n        return [null, info(), null, null];\n    }\n    msg.topic = 'autoterm.latest';\n    msg.payload = outgoing;\n    return [msg, null, null, null];\n}\n\nconst incoming = asBuffer(msg.payload);\nif (!validPacket(incoming)) {\n    warnRateLimited('_autotermRxWarnAt', 'AUTOTERM-Empfangspaket mit ungültiger Struktur oder CRC verworfen');\n    return [null, null, null, null];\n}\n\nsession.lastRx = now;\nlet transmit = null;\nlet changed = false;\nconst command = incoming[4];\n\nif (!session.ready && command === 0x04 && incoming[1] === 0x04) {\n    session.stage = 2;\n    session.status = 'Initialisierung 2/2';\n    session.lastAttempt = now;\n    transmit = { topic: 'autoterm.init', payload: packet('AA03000006') };\n    changed = true;\n} else if (command === 0x06) {\n    session.ready = true;\n    session.stage = 4;\n    session.status = 'Serielle Verbindung bereit';\n    changed = true;\n} else if (command === 0x0f) {\n    session.ready = true;\n    session.stage = 4;\n    session.status = 'Serielle Verbindung bereit (Statusantwort)';\n    changed = true;\n}\n\nsave();\nreturn [transmit, changed ? info() : null, msg, null];",
++    "func": "const warnRateLimited = (key, text) => {\n    const now = Date.now();\n    const previous = Number(context.get(key) || 0);\n    if (now - previous < 60000) return;\n    context.set(key, now);\n    node.warn(text);\n};\nconst crc = bytes => {\n    let value = 0xffff;\n    for (const byte of bytes) {\n        value ^= byte;\n        for (let bit = 0; bit < 8; bit++) {\n            value = (value & 1) ? (value >>> 1) ^ 0xa001 : value >>> 1;\n        }\n    }\n    return value;\n};\n\nconst packet = hex => {\n    const bytes = Array.from(Buffer.from(hex, 'hex'));\n    const value = crc(bytes);\n    bytes.push((value >>> 8) & 0xff, value & 0xff);\n    return Buffer.from(bytes);\n};\n\nconst asBuffer = payload => {\n    if (Buffer.isBuffer(payload)) return payload;\n    const hex = String(payload == null ? '' : payload).replace(/\\s/g, '');\n    if (!hex || hex.length % 2 || !/^[0-9a-f]+$/i.test(hex)) return null;\n    return Buffer.from(hex, 'hex');\n};\n\nconst validPacket = incoming => {\n    if (!incoming || incoming.length < 7 || incoming[0] !== 0xaa) return false;\n    const expected = crc(incoming.subarray(0, incoming.length - 2));\n    return incoming[incoming.length - 2] === ((expected >>> 8) & 0xff) && incoming[incoming.length - 1] === (expected & 0xff);\n};\n\nconst freshSession = () => ({\n    ready: false,\n    stage: 0,\n    status: 'Warte auf Initialisierung',\n    attempt: 0,\n    lastAttempt: 0,\n    lastRx: 0\n});\n\nlet session = flow.get('autotermSession') || freshSession();\nconst now = Date.now();\nconst info = () => ({\n    topic: 'session',\n    payload: {\n        ready: session.ready === true,\n        stage: Number(session.stage || 0),\n        status: String(session.status || ''),\n        attempt: Number(session.attempt || 0),\n        lastRx: Number(session.lastRx || 0)\n    }\n});\nconst save = () => flow.set('autotermSession', session);\nconst start = () => {\n    session.ready = false;\n    session.stage = 1;\n    session.status = 'Initialisierung 1/2';\n    session.attempt = Number(session.attempt || 0) + 1;\n    session.lastAttempt = now;\n    save();\n    return [[{ reset: true, topic: 'autoterm.reset' }, { topic: 'autoterm.init', payload: packet('AA03000004') }], info(), null, null];\n};\n\nif (msg.topic === 'session.start') {\n    session = freshSession();\n    return start();\n}\n\nif (msg.topic === 'session.tick') {\n    if (session.ready && now - Number(session.lastRx || 0) > 25000) {\n        session.ready = false;\n        session.stage = 0;\n        session.status = 'Kommunikation unterbrochen – Initialisierung wird wiederholt';\n        save();\n    }\n    if (!session.ready && now - Number(session.lastAttempt || 0) >= 8000) return start();\n    return [null, null, null, null];\n}\n\nif (msg.topic === 'autoterm.tx') {\n    const outgoing = asBuffer(msg.payload);\n    if (!outgoing) {\n        warnRateLimited('_autotermTxWarnAt', 'Ungültiger AUTOTERM-Sendepuffer verworfen');\n        return [null, null, null, null];\n    }\n    const outgoingCommand = outgoing.length >= 5 ? outgoing[4] : -1;\n    if (outgoingCommand === 0x03) {\n        msg.topic = 'autoterm.stop';\n        msg.payload = outgoing;\n        session.status = 'Stopp wird gesendet';\n        save();\n        return [{ reset: true, topic: 'autoterm.reset' }, info(), null, msg];\n    }\n    const diagnosticProbe = outgoingCommand === 0x0f || outgoingCommand === 0x06;\n    if (!session.ready && !diagnosticProbe) {\n        session.status = 'Initialisierung läuft – Bedienbefehl noch gesperrt';\n        save();\n        return [null, info(), null, null];\n    }\n    msg.topic = 'autoterm.latest';\n    msg.payload = outgoing;\n    return [msg, null, null, null];\n}\n\nconst incoming = asBuffer(msg.payload);\nif (!validPacket(incoming)) {\n    warnRateLimited('_autotermRxWarnAt', 'AUTOTERM-Empfangspaket mit ungültiger Struktur oder CRC verworfen');\n    return [null, null, null, null];\n}\n\nsession.lastRx = now;\nlet transmit = null;\nlet changed = false;\nconst command = incoming[4];\n\nif (!session.ready && command === 0x04 && incoming[1] === 0x04) {\n    session.stage = 2;\n    session.status = 'Initialisierung 2/2';\n    session.lastAttempt = now;\n    transmit = { topic: 'autoterm.init', payload: packet('AA03000006') };\n    changed = true;\n} else if (command === 0x06) {\n    session.ready = true;\n    session.stage = 4;\n    session.status = 'Serielle Verbindung bereit';\n    changed = true;\n} else if (command === 0x0f) {\n    session.ready = true;\n    session.stage = 4;\n    session.status = 'Serielle Verbindung bereit (Statusantwort)';\n    changed = true;\n}\n\nsave();\nreturn [transmit, changed ? info() : null, msg, null];",
+@@ -5954 +5954 @@
+-    "func": "\nconst cfg = flow.get('camperConfig') || {};\nconst settings = Object.assign({ enabled: false, controlMode: 'manual', mode: 'auto', targetTemperature: 22, hysteresis: 1, fanSpeed: 50 }, cfg.climateAutomation || {});\nconst controlMode = ['off', 'manual', 'auto'].includes(settings.controlMode) ? settings.controlMode : (settings.enabled === true ? 'auto' : 'manual');\nconst automationEnabled = controlMode === 'auto';\nconst heater = flow.get('state') || {};\nconst fan = ((flow.get('camperAdapters') || {})['maxxfan.state']) || {};\nlet state = flow.get('climateAutomationState') || {\n    demand: 'idle', heaterOwned: false, fanOwned: false,\n    roomTemperature: null, ceilingTemperature: null, sensorOnline: false, reason: 'Automatik aus', updatedAt: 0\n};\n\nif (msg.payload && msg.payload.state) {\n    const sourceState = msg.payload.state;\n    const sensors = sourceState.sensors || {};\n    const fresh = item => item && Number.isFinite(Number(item.temp)) && Date.now() - Number(item.seen || 0) < 180000;\n    const comfort = fresh(sensors.ruuvi3) ? sensors.ruuvi3 : null;\n    const ceiling = fresh(sensors.ruuvi1) ? sensors.ruuvi1 : null;\n    state.roomTemperature = comfort ? Number(comfort.temp) : (sourceState.roomTemp == null ? null : Number(sourceState.roomTemp));\n    state.ceilingTemperature = ceiling ? Number(ceiling.temp) : null;\n    state.sensorOnline = Number.isFinite(state.roomTemperature);\n    state.sensorName = comfort ? String(comfort.label || 'Komfortmittel') : String(sourceState.effectiveSensor || 'Regelsensor');\n}\n\nconst heatingTemperature = Number(state.roomTemperature);\nconst coolingTemperature = heatingTemperature;\nconst target = Math.max(10, Math.min(30, Number(settings.targetTemperature || 22)));\nconst hysteresis = Math.max(0.5, Math.min(5, Number(settings.hysteresis || 1)));\nconst fanSpeed = Math.max(10, Math.min(100, Math.round(Number(settings.fanSpeed || 50) / 10) * 10));\nconst sensorValid = state.sensorOnline === true && Number.isFinite(heatingTemperature);\nconst previousDemand = state.demand || 'idle';\nconst previousControlMode = ['off', 'manual', 'auto'].includes(state.controlMode) ? state.controlMode : (state.enabled === true ? 'auto' : 'manual');\nlet demand = previousDemand;\n\nif (!automationEnabled) {\n    demand = 'idle';\n    state.reason = controlMode === 'off' ? 'Klima aus' : 'Manuelle Bedienung';\n} else if (!sensorValid) {\n    demand = 'idle';\n    state.reason = 'Temperatursensor nicht verfügbar';\n} else {\n    const allowHeat = settings.mode === 'auto' || settings.mode === 'heat';\n    const allowCool = settings.mode === 'auto' || settings.mode === 'cool';\n    if (previousDemand === 'heat' && allowHeat && heatingTemperature < target) demand = 'heat';\n    else if (previousDemand === 'cool' && allowCool && coolingTemperature > target) demand = 'cool';\n    else if (allowHeat && heatingTemperature <= target - hysteresis) demand = 'heat';\n    else if (allowCool && coolingTemperature >= target + hysteresis) demand = 'cool';\n    else demand = 'idle';\n    state.reason = demand === 'heat' ? 'Heizanforderung · Komfortmittel' : (demand === 'cool' ? 'Lüftungsanforderung · Komfortwert' : 'Solltemperatur erreicht');\n}\n\nconst heaterMessages = [];\nconst fanMessages = [];\nconst powerMessages = [];\nconst coldProtection = Object.assign({ enabled: false, startTemperature: 3, stopTemperature: 5, power: 4, sensor: 'floor' }, cfg.coldProtection || {});\nconst heaterConfiguration = flow.get('cfg') || {};\nconst frostSettings = coldProtection.enabled === true\n    ? [['frostTemp', Number(coldProtection.startTemperature)], ['frostStop', Number(coldProtection.stopTemperature)], ['frostPower', Number(coldProtection.power)], ['frostEnabled', true]]\n    : [['frostEnabled', false], ['frostTemp', Number(coldProtection.startTemperature)], ['frostStop', Number(coldProtection.stopTemperature)], ['frostPower', Number(coldProtection.power)]];\nfor (const [key, value] of frostSettings) {\n    if (heaterConfiguration[key] !== value) heaterMessages.push({ topic: 'ui', payload: { action: 'set', key, value, _coldProtectionSync: true } });\n}\nconst frostRunActive = coldProtection.enabled === true && heater.startedByFrost === true;\nconst heaterRunning = heater.running === true;\nconst fanRunning = fan.on === true;\n\nif (demand === 'heat') {\n    // MaxxFan und AUTOTERM werden nie gleichzeitig durch die Automatik betrieben.\n    if (fanRunning || state.fanOwned) fanMessages.push({ topic: 'ui', payload: { action: 'set', value: false, _climateAutomation: true } });\n    state.fanOwned = false;\n    if (!heaterRunning && heater.cooling !== true) {\n        heaterMessages.push({ topic: 'ui', payload: { action: 'set', key: 'setpoint', value: target, _climateAutomation: true } });\n        heaterMessages.push({ topic: 'ui', payload: { action: 'start', _climateAutomation: true } });\n    } else if (heaterRunning && Number((flow.get('cfg') || {}).setpoint || 20) !== target) {\n        heaterMessages.push({ topic: 'ui', payload: { action: 'set', key: 'setpoint', value: target, _climateAutomation: true } });\n    }\n    state.heaterOwned = true;\n} else if (demand === 'cool') {\n    if (heaterRunning && heater.cooling !== true && !frostRunActive) heaterMessages.push({ topic: 'ui', payload: { action: 'stop', _climateAutomation: true } });\n    state.heaterOwned = false;\n    // Kanal 6 versorgt den MaxxFan-Controller. Das Einschalten ist idempotent;\n    // der WLAN-Befehl wird bis zur realen Rückmeldung erneut gesendet.\n    powerMessages.push({ topic: 'ui', payload: { action: 'toggle', channel: 6, value: 1, _climateAutomation: true } });\n    if (!fanRunning || Number(fan.speed || 0) !== fanSpeed) {\n        fanMessages.push({ topic: 'ui', payload: { action: 'speed', value: fanSpeed, _climateAutomation: true } });\n\n    }\n    state.fanOwned = true;\n} else {\n    if (state.heaterOwned && heaterRunning && heater.cooling !== true && !frostRunActive) heaterMessages.push({ topic: 'ui', payload: { action: 'stop', _climateAutomation: true } });\n    if (state.fanOwned && fanRunning) fanMessages.push({ topic: 'ui', payload: { action: 'set', value: false, _climateAutomation: true } });\n    state.heaterOwned = false;\n    state.fanOwned = false;\n}\n\nstate.demand = demand;\nstate.enabled = automationEnabled;\nstate.controlMode = controlMode;\nstate.mode = ['auto', 'heat', 'cool'].includes(settings.mode) ? settings.mode : 'auto';\nstate.targetTemperature = target;\nstate.hysteresis = hysteresis;\nstate.fanSpeed = fanSpeed;\nstate.heaterRunning = heaterRunning;\nstate.heaterCooling = heater.cooling === true;\nstate.heaterBlocked = String(heater.startBlocked || '');\nstate.fanRunning = fanRunning;\nstate.updatedAt = Date.now();\nflow.set('climateAutomationState', state);\n\nconst changed = previousDemand !== demand || previousControlMode !== controlMode;\nreturn [heaterMessages.length ? heaterMessages : null, fanMessages.length ? fanMessages : null, powerMessages.length ? powerMessages : null, changed ? { topic: 'tick', _camperSource: 'climate-automation' } : null];\n",
++    "func": "\nconst cfg = flow.get('camperConfig') || {};\nconst settings = Object.assign({ enabled: false, controlMode: 'manual', mode: 'auto', targetTemperature: 22, hysteresis: 1, fanSpeed: 50 }, cfg.climateAutomation || {});\nconst controlMode = ['off', 'manual', 'auto'].includes(settings.controlMode) ? settings.controlMode : (settings.enabled === true ? 'auto' : 'manual');\nconst automationEnabled = controlMode === 'auto';\nconst heater = flow.get('state') || {};\nconst fan = ((flow.get('camperAdapters') || {})['maxxfan.state']) || {};\nlet state = flow.get('climateAutomationState') || {\n    demand: 'idle', heaterOwned: false, fanOwned: false,\n    roomTemperature: null, ceilingTemperature: null, sensorOnline: false, reason: 'Automatik aus', updatedAt: 0\n};\n\nif (msg.payload && msg.payload.state) {\n    const sourceState = msg.payload.state;\n    const sensors = sourceState.sensors || {};\n    const fresh = item => item && Number.isFinite(Number(item.temp)) && Date.now() - Number(item.seen || 0) < 180000;\n    const comfort = fresh(sensors.ruuvi3) ? sensors.ruuvi3 : null;\n    const ceiling = fresh(sensors.ruuvi1) ? sensors.ruuvi1 : null;\n    state.roomTemperature = comfort ? Number(comfort.temp) : (sourceState.roomTemp == null ? null : Number(sourceState.roomTemp));\n    state.ceilingTemperature = ceiling ? Number(ceiling.temp) : null;\n    state.sensorOnline = Number.isFinite(state.roomTemperature);\n    state.sensorName = comfort ? String(comfort.label || 'Komfortmittel') : String(sourceState.effectiveSensor || 'Regelsensor');\n}\n\nconst heatingTemperature = Number(state.roomTemperature);\nconst coolingTemperature = heatingTemperature;\nconst target = Math.max(10, Math.min(30, Number(settings.targetTemperature || 22)));\nconst hysteresis = Math.max(0.5, Math.min(5, Number(settings.hysteresis || 1)));\nconst fanSpeed = Math.max(10, Math.min(100, Math.round(Number(settings.fanSpeed || 50) / 10) * 10));\nconst sensorValid = state.sensorOnline === true && Number.isFinite(heatingTemperature);\nconst previousDemand = state.demand || 'idle';\nconst previousControlMode = ['off', 'manual', 'auto'].includes(state.controlMode) ? state.controlMode : (state.enabled === true ? 'auto' : 'manual');\nlet demand = previousDemand;\n\nif (!automationEnabled) {\n    demand = 'idle';\n    state.reason = controlMode === 'off' ? 'Klima aus' : 'Manuelle Bedienung';\n} else if (!sensorValid) {\n    demand = 'idle';\n    state.reason = 'Temperatursensor nicht verfügbar';\n} else {\n    const allowHeat = settings.mode === 'auto' || settings.mode === 'heat';\n    const allowCool = settings.mode === 'auto' || settings.mode === 'cool';\n    if (previousDemand === 'heat' && allowHeat && heatingTemperature < target) demand = 'heat';\n    else if (previousDemand === 'cool' && allowCool && coolingTemperature > target) demand = 'cool';\n    else if (allowHeat && heatingTemperature <= target - hysteresis) demand = 'heat';\n    else if (allowCool && coolingTemperature >= target + hysteresis) demand = 'cool';\n    else demand = 'idle';\n    state.reason = demand === 'heat' ? 'Heizanforderung · Komfortmittel' : (demand === 'cool' ? 'Lüftungsanforderung · Komfortwert' : 'Solltemperatur erreicht');\n}\n\nconst heaterMessages = [];\nconst fanMessages = [];\nconst powerMessages = [];\nconst coldProtection = Object.assign({ enabled: false, startTemperature: 3, stopTemperature: 5, power: 4, sensor: 'floor' }, cfg.coldProtection || {});\nconst heaterConfiguration = flow.get('cfg') || {};\nconst frostSettings = coldProtection.enabled === true\n    ? [['frostTemp', Number(coldProtection.startTemperature)], ['frostStop', Number(coldProtection.stopTemperature)], ['frostPower', Number(coldProtection.power)], ['frostEnabled', true]]\n    : [['frostEnabled', false], ['frostTemp', Number(coldProtection.startTemperature)], ['frostStop', Number(coldProtection.stopTemperature)], ['frostPower', Number(coldProtection.power)]];\nfor (const [key, value] of frostSettings) {\n    if (heaterConfiguration[key] !== value) heaterMessages.push({ topic: 'ui', payload: { action: 'set', key, value, _coldProtectionSync: true } });\n}\nconst frostRunActive = coldProtection.enabled === true && heater.startedByFrost === true;\nconst heaterRunning = heater.running === true;\nconst fanRunning = fan.on === true;\n\nif (demand === 'heat') {\n    // MaxxFan und AUTOTERM werden nie gleichzeitig durch die Automatik betrieben.\n    if (fanRunning || state.fanOwned) fanMessages.push({ topic: 'ui', payload: { action: 'set', value: false, _climateAutomation: true } });\n    state.fanOwned = false;\n    if (!heaterRunning && heater.cooling !== true && previousDemand !== 'heat') {\n        heaterMessages.push({ topic: 'ui', payload: { action: 'set', key: 'setpoint', value: target, _climateAutomation: true } });\n        heaterMessages.push({ topic: 'ui', payload: { action: 'start', _climateAutomation: true } });\n    } else if (heaterRunning && Number((flow.get('cfg') || {}).setpoint || 20) !== target) {\n        heaterMessages.push({ topic: 'ui', payload: { action: 'set', key: 'setpoint', value: target, _climateAutomation: true } });\n    }\n    state.heaterOwned = true;\n} else if (demand === 'cool') {\n    if (heaterRunning && heater.cooling !== true && !frostRunActive) heaterMessages.push({ topic: 'ui', payload: { action: 'stop', _climateAutomation: true } });\n    state.heaterOwned = false;\n    // Kanal 6 versorgt den MaxxFan-Controller. Das Einschalten ist idempotent;\n    // der WLAN-Befehl wird bis zur realen Rückmeldung erneut gesendet.\n    powerMessages.push({ topic: 'ui', payload: { action: 'toggle', channel: 6, value: 1, _climateAutomation: true } });\n    if (!fanRunning || Number(fan.speed || 0) !== fanSpeed) {\n        fanMessages.push({ topic: 'ui', payload: { action: 'speed', value: fanSpeed, _climateAutomation: true } });\n\n    }\n    state.fanOwned = true;\n} else {\n    if (state.heaterOwned && heaterRunning && heater.cooling !== true && !frostRunActive) heaterMessages.push({ topic: 'ui', payload: { action: 'stop', _climateAutomation: true } });\n    if (state.fanOwned && fanRunning) fanMessages.push({ topic: 'ui', payload: { action: 'set', value: false, _climateAutomation: true } });\n    state.heaterOwned = false;\n    state.fanOwned = false;\n}\n\nstate.demand = demand;\nstate.enabled = automationEnabled;\nstate.controlMode = controlMode;\nstate.mode = ['auto', 'heat', 'cool'].includes(settings.mode) ? settings.mode : 'auto';\nstate.targetTemperature = target;\nstate.hysteresis = hysteresis;\nstate.fanSpeed = fanSpeed;\nstate.heaterRunning = heaterRunning;\nstate.heaterCooling = heater.cooling === true;\nstate.heaterBlocked = String(heater.startBlocked || '');\nstate.fanRunning = fanRunning;\nstate.updatedAt = Date.now();\nflow.set('climateAutomationState', state);\n\nconst changed = previousDemand !== demand || previousControlMode !== controlMode;\nreturn [heaterMessages.length ? heaterMessages : null, fanMessages.length ? fanMessages : null, powerMessages.length ? powerMessages : null, changed ? { topic: 'tick', _camperSource: 'climate-automation' } : null];\n",
+diff --git a/orion/README.md b/orion/README.md
+new file mode 100644
+index 0000000..5b52f76
+--- /dev/null
++++ b/orion/README.md
+@@ -0,0 +1,52 @@
++# Orion XS – isolierter Entwicklungsstand
++
++Die CamperControl-Basis bleibt unverändert. `npm test` erzeugt zuerst den normalen Flow. Danach erzeugt `node orion/build.mjs` ausschließlich den zusätzlichen, deaktivierten Tab in dist/orion.json. Er verwendet die vorhandenen Dashboard-IDs und benötigt das lokale Node-Paket aus diesem Ordner. Nicht auf dem Fahrzeug importieren oder freischalten.
++
++Die Telefonkorrekturen sind im aktuellen Quellstand nachvollziehbar. Commit 6722438 führte den Queue-Reset ein. fbf29b3 stellte auf die 1-Hz-Queue je Topic um, bündelte normale Telegramme als autoterm.latest und gab Stopp einen eigenen vierten Ausgang. Die Session-Funktion und die Zustandsfunktion stimmen seit fbf29b3 bis 4c074b8 und im Build überein. Die Herkunft einzelner Änderungen am Telefon ist damit nicht bewiesen. Die Serial-Queue lebt im Delay-Node. autotermPersistent enthält Konfiguration und Wartungszeiten. Eine alte Session wird bei session.start neu angelegt. Niemals einen kompletten alten Laufzeitkontext einspielen.
++
++## Prüfungen
++
++In isolierten Testverzeichnissen Node-RED 4.1.11 bzw. 5.0.12, node-red-node-test-helper und @vue/compiler-sfc bereitstellen. Im Repo NODE_PATH auf deren node_modules setzen.
++
++    npm test
++    node tests/autoterm-runtime.cjs
++    node orion/build.mjs
++    node tests/orion-runtime.cjs
++    python3 -B -m unittest discover orion
++
++Der AUTOTERM-Test lädt nur den echten Controller, die Session und Delay aus dist mit einem Helper als serieller Senke. Erwartet werden Initialisierung 04, letzter synthetischer Befehl 11 und Stopp 03 (hex). Keine Freigabe für physische Tests. Keine Garantie gegen beliebige neue, separat eingespeiste UI-Befehle oder explizit konfigurierte Frost-/Timerstarts.
++
++## Schnittstelle
++
++Beta22 enthält node-red-contrib-victron 1.7.32 (65e4988). Das Schema in src/services/services.json und src/enums.h aus GUI 1.4.9 dokumentiert Control 0 nicht verfügbar, 2 verfügbar/Stop, 3 gestartet. Beide Countdowns in Sekunden beachten. Ein positiver BlockedCountdown sperrt auch bei Control 3. Gemessener Strom kommt aus /Dc/In/I. Negativ ist Rückstrom. Die 15 Minuten und 5 Minuten kommen vom Gerät.
++
++Der Node nutzt die lokale com.victronenergy.BusItem-API per python3/dbus, keine MQTT-Queue und keine fest verdrahtete Instanz. Damit kann er unmittelbar vor dem einmaligen SetValue den eindeutigen D-Bus-Eigentümer erneut prüfen. Kein Schreibzugriff bei mehrdeutiger Discovery oder dcdc-Zielrichtung. Das ist ein eigener Adapter, kein vorgebundener Victron-Output-Node. Die Victron-Palette separat mit test/victron-system.test.js prüfen. Das Vue-Panel muss in einer geschützten Dashboard-Sitzung laufen. Die Kennung schützt vor Wiederholung, ersetzt keine Benutzeranmeldung.
++
++Vor einer gesonderten Freigabe müssen reale Pfade, Firmware, lokaler Buszugriff unter dem Node-RED-Dienstkonto, Dashboard, Batterieeinstellung, Einzelgerät, Stromrichtung und tatsächlich durchgängige Verkabelung geprüft sein. Kein Eingriff in Ford-Relais. Nach einem unklaren Befehl kein automatischer Neuversuch. Im Zweifel die Anzeige am Orion prüfen. Bei Rückbau ausschließlich den Zusatz entfernen. Bestehende Flows, Dienste, Heizung, Schutz und Recovery nicht ersetzen.
++
++## Separater Heizungszweig dev/autoterm-feedback
++
++Nur dieser Integrationszweig ändert zusätzlich den Hauptflow. Automatisches Heizen startet einmal beim Wechsel zu neuem Wärmebedarf. Bleibt die Rückmeldung aus, folgt bis zum nächsten echten Bedarfswechsel kein automatischer Startversuch. Vor der AUTOTERM-Initialisierung wird die bestehende serielle Warteschlange geleert. Keine alten Kontextdateien als Startzustand einspielen. Der reine Orion-Zweig dev/orion-notladung ersetzt den Hauptflow nicht.
++
++Mit node tests/climate-restart.mjs die gespeicherten Zustände und 400 Rückmeldungen prüfen. Für jede isolierte Node-RED-Installation (4.1.11 und 5.0.12 mit node-red-node-test-helper im NODE_PATH) die folgenden Tests einzeln starten.
++
++    node tests/autoterm-runtime.cjs
++    node tests/climate-runtime.cjs
++    node tests/heating-loop.cjs
++    node tests/orion-runtime.cjs
++
++Der simulierte serielle Ausgang muss bei Reinitialisierung die Folge 04 11 03 04 (hex), im geschlossenen Heiztest 04 01 03 liefern. Dieser prüft auch die Unterspannungssperre und das Ausbleiben eines verzögerten Starts bei Spannungserholung. Alle Tests laufen ohne Hardware.
++
++## Bestätigung und Offline-Bus
++
++Start öffnet einen zusätzlichen Dialog. Stopp sendet unmittelbar die einmalige Bestätigung für den aktuellen Stopp. Die native Sperre wird nie quittiert oder übersprungen. Alle Werte stammen aus dem letzten Abruf. Die Einstellungsdatei enthält keine Option zum Aktivieren.
++
++Aus dem Repository mit NODE_PATH auf den jeweiligen isolierten Test-Harness und Python 3 mit dbus-python starten.
++
++    python3 -B tests/orion-message.py
++
++Dieser Test benutzt echte libdbus-Nachrichten im Speicher, eine künstliche Diensteantwort und die registrierte Node-RED-Node. Der separate Test unten benötigt zusätzlich PyGObject und eine Umgebung, in der ein neuer lokaler D-Bus gestartet werden darf.
++
++    DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent-camper-test dbus-run-session -- python3 -B tests/orion-bus.py
++
++Beide erwarten exakt [3,2]. Der zweite Test nutzt ausschließlich den eigenen Testdienst im privaten Session-Bus. Es werden keine Systembuszugriffe benötigt. Die Simulatoren gehören nie ins installierte Node-Paket.
+diff --git a/orion/build.mjs b/orion/build.mjs
+new file mode 100644
+index 0000000..d161870
+--- /dev/null
++++ b/orion/build.mjs
+@@ -0,0 +1,15 @@
++import fs from 'node:fs'
++const base = JSON.parse(fs.readFileSync(new URL('../dist/CamperControl_NodeRED.json', import.meta.url)))
++const copy = type => base.find(node => node.type === type)
++const z = 'cc_orion_tab'
++const nodes = [
++  {id:z, type:'tab', label:'Orion XS', disabled:true},
++  {...copy('ui-page'), id:'cc_orion_page', name:'Notladung', path:'/notladung', icon:'battery_charging_full', order:99},
++  {...copy('ui-group'), id:'cc_orion_group', page:'cc_orion_page', name:'Orion XS'},
++  {...copy('ui-template'), id:'cc_orion_view', z, group:'cc_orion_group', name:'Notladung',
++    format:fs.readFileSync(new URL('panel.vue',import.meta.url),'utf8'), storeOutMessages:false,
++    resendOnRefresh:false, passthru:false, x:390, y:120, wires:[['cc_orion']]},
++  {id:'cc_orion', type:'camper-orion', z, x:160, y:120, wires:[['cc_orion_view']]}
++]
++if (base.some(n => nodes.some(other => other.id === n.id))) throw Error('ID collision')
++fs.writeFileSync(new URL('../dist/orion.json', import.meta.url), JSON.stringify(nodes,null,2))
+diff --git a/orion/orion.html b/orion/orion.html
+new file mode 100644
+index 0000000..4ee23e2
+--- /dev/null
++++ b/orion/orion.html
+@@ -0,0 +1,6 @@
++<script type="text/javascript">
++RED.nodes.registerType('camper-orion',{category:'CamperControl',color:'#9acade',defaults:{name:{value:'Orion XS'}},inputs:1,outputs:1,label:'Orion XS'})
++</script>
++<script type="text/html" data-template-name="camper-orion">
++<div class="form-row"><label for="node-input-name">Name</label><input id="node-input-name"></div>
++</script>
+diff --git a/orion/orion.js b/orion/orion.js
+new file mode 100644
+index 0000000..66cc0f7
+--- /dev/null
++++ b/orion/orion.js
+@@ -0,0 +1,52 @@
++const {execFile} = require('node:child_process')
++const {randomUUID} = require('node:crypto')
++const {performance} = require('node:perf_hooks')
++
++function run(args, done) {
++  execFile('python3', ['-B', __dirname + '/probe.py', ...args], {timeout: 2500}, (err, data) => {
++    let state
++    if (!err) {
++      try { state = JSON.parse(data) } catch {}
++    }
++    done(state || {text: 'Kommunikation gestört · Zustand unbekannt'})
++  })
++}
++
++function register(RED, probe = run) {
++  RED.nodes.registerType('camper-orion', function(config) {
++    RED.nodes.createNode(this, config)
++    let closed = false, busy = false, ticket, previous, awaiting
++    const sample = (args = []) => {
++      if (closed || busy) return
++      busy = true
++      probe(args, ({owner, text, amps, action}) => {
++        busy = false
++        if (closed) return
++        if (awaiting && owner === awaiting.owner && action && action !== awaiting.action) awaiting = null
++        if (awaiting) {
++          action = null
++          text += ' · Bestätigung ausstehend'
++        }
++        if (!action || !owner || previous !== owner + action) ticket = null
++        previous = owner + action
++        const now = performance.now()
++        if (owner && action && (!ticket || now >= ticket.until)) {
++          ticket = {id: randomUUID(), owner, action, until: now + 10000}
++        }
++        this.send({payload: {text, amps, action, id: ticket?.id}})
++      })
++    }
++    this.on('input', msg => {
++      if (busy || closed || !ticket || performance.now() >= ticket.until ||
++          msg.payload?.confirm !== ticket.id || msg.payload.action !== ticket.action) return
++      awaiting = ticket
++      ticket = null
++      sample([awaiting.owner, awaiting.action])
++    })
++    const timer = setInterval(() => sample(), 1500)
++    this.on('close', () => { closed = true; clearInterval(timer); ticket = null })
++    sample()
++  })
++}
++module.exports = RED => register(RED)
++module.exports.register = register
+diff --git a/orion/package.json b/orion/package.json
+new file mode 100644
+index 0000000..9d3a38f
+--- /dev/null
++++ b/orion/package.json
+@@ -0,0 +1 @@
++{"name":"node-red-contrib-camper-orion","version":"0.1.0","private":true,"type":"commonjs","node-red":{"nodes":{"camper-orion":"orion.js"}}}
+diff --git a/orion/panel.vue b/orion/panel.vue
+new file mode 100644
+index 0000000..305cf40
+--- /dev/null
++++ b/orion/panel.vue
+@@ -0,0 +1,51 @@
++<template>
++  <section class="pa-4">
++    <h2>Orion XS · Starterbatterie</h2>
++    <p>Maximal 15 min Notladung aus dem Aufbauakku · danach 5 min gesperrt</p>
++    <strong>{{ live ? msg.payload.text : 'Kommunikation unterbrochen' }}</strong>
++    <p v-if="live && Number.isFinite(msg.payload.amps)">
++      Eingang {{ msg.payload.amps.toFixed(1) }} A · {{ msg.payload.amps < 0 ? 'Rückstrom gemessen' : 'kein Rückstrom' }}
++    </p>
++    <p>Motor aus lassen. Vor dem Startversuch Ladephase abwarten. Die Anzeige bestätigt keinen Starterfolg.</p>
++    <v-btn v-if="live && msg.payload.id && !pending" @click="request">{{ msg.payload.action }}</v-btn>
++    <v-dialog :model-value="!!(live && pending && pending === msg.payload.id)" max-width="420"
++              @update:model-value="open => { if (!open) pending = null }">
++      <v-card class="pa-4">
++      <h3>Notladung starten?</h3>
++      <p>Der Aufbauakku lädt die Starterbatterie bis zu 15 Minuten. Danach folgen 5 Minuten Sperrzeit.</p>
++      <v-btn @click="pending = null">Abbrechen</v-btn>
++      <v-btn color="warning" @click="confirmOnce">Start bestätigen</v-btn>
++    </v-card>
++    </v-dialog>
++  </section>
++</template>
++<script>
++export default {
++  data: () => ({live:false, pending:null, timer:null}),
++  watch: {
++    msg(m) {
++      this.live = !!m?.payload?.text
++      if (!this.live || this.pending !== m.payload.id) this.pending = null
++      clearTimeout(this.timer)
++      this.timer = setTimeout(this.offline, 4500)
++    }
++  },
++  mounted() { this.$socket.on('disconnect', this.offline) },
++  unmounted() { clearTimeout(this.timer); this.$socket.off('disconnect', this.offline) },
++  methods: {
++    offline() { this.live = false; this.pending = null },
++    request() {
++      if (!this.live || !this.$socket.connected || !this.msg?.payload?.id || this.pending) return
++      this.pending = this.msg.payload.id
++      if (this.msg.payload.action === 'Stop') this.confirmOnce()
++    },
++    confirmOnce() {
++      const confirm = this.pending
++      this.pending = null
++      if (!this.live || !this.$socket.connected || !confirm || this.msg.payload.id !== confirm) return
++      this.live = false
++      this.send({payload:{confirm, action:this.msg.payload.action}})
++    }
++  }
++}
++</script>
+diff --git a/orion/probe.py b/orion/probe.py
+new file mode 100644
+index 0000000..43a76c9
+--- /dev/null
++++ b/orion/probe.py
+@@ -0,0 +1,77 @@
++"""One local D-Bus transaction. No retained messages or background commands."""
++import json
++import math
++import sys
++
++# Commissioning requires separately reviewed wiring, native paths and software.
++COMMISSIONED = False
++CONTROL = "/EmergencyCharge/Control"
++
++
++def transaction(bus, intent=None):
++    def number(value):
++        # dbus.Boolean is also an int. Never treat it as a countdown or current.
++        return isinstance(value, (float, int)) and type(value).__name__ not in ('Boolean','bool') and math.isfinite(value)
++
++    devices = []
++    for name in bus.list_names():
++        if not name.startswith(("com.victronenergy.alternator.", "com.victronenergy.dcdc.")):
++            continue
++        owner = str(bus.get_name_owner(name))
++
++        def item(path):
++            return bus.get_object(owner, path, introspect=False)
++
++        def get(path):
++            return item(path).GetValue(dbus_interface="com.victronenergy.BusItem", timeout=0.4)
++
++        if 0xA3F0 <= get("/ProductId") <= 0xA3FF:
++            devices.append((name, owner))
++    if len(devices) != 1 or not devices[0][0].startswith("com.victronenergy.alternator."):
++        return dict(text="Kein eindeutiger Orion XS im Hauptakku-Ladebetrieb")
++    name, owner = devices[0]
++    if get("/Connected") != 1:
++        return dict(text="Verbindung unterbrochen")
++    if get("/FirmwareVersion") < 0x115ff:
++        return dict(text="Orion-Firmware prüfen")
++    amps = get("/Dc/In/I")
++    if not number(amps):
++        return dict(text="Strommessung fehlt")
++    try:
++        charge = get("/EmergencyCharge/ChargingCountdown")
++        blocked = get("/EmergencyCharge/BlockedCountdown")
++        control = get(CONTROL)
++    except Exception:
++        return dict(text="Notladepfade nicht erreichbar", amps=amps)
++    action = None
++    text = "Nicht verfügbar oder Übergang"
++    if all(number(x) and isinstance(x, int) for x in (control, charge, blocked)):
++        if blocked > 0:
++            text = f"Wartezeit · {blocked} s"
++        elif blocked == 0 and control == 3 and 0 < charge <= 900:
++            action = "Stop"
++            text = f"Ladephase · {charge} s" + (" · kein Rückstrom" if amps >= 0 else "")
++        elif blocked == charge == 0 and control == 2:
++            voltage = get("/EmergencyCharge/BatteryVoltage")
++            if number(voltage) and voltage > 0:
++                text, action = "Bereit", "Start"
++    if not COMMISSIONED:
++        action = None
++        text += " · Bedienung gesperrt"
++    if intent:
++        if (not action or intent != [owner, action] or bus.get_name_owner(name) != owner
++                or get("/Connected") != 1 or get(CONTROL) != control
++                or get("/EmergencyCharge/BlockedCountdown") != 0
++                or (action == "Start" and get("/EmergencyCharge/ChargingCountdown") != 0)
++                or (action == "Stop" and not 0 < get("/EmergencyCharge/ChargingCountdown") <= 900)):
++            return dict(text="Zustand geändert · abgebrochen")
++        # Introspection is disabled. BusItem takes a D-Bus variant, not a bare integer.
++        result = bus.call_blocking(owner, CONTROL, "com.victronenergy.BusItem", "SetValue",
++                                   "v", (3 if action == "Start" else 2,), timeout=0.5)
++        return dict(text="Befehl gesendet · Status prüfen" if result == 0 else "Befehl abgelehnt")
++    return dict(text=text, amps=amps, owner=owner, action=action)
++
++
++if __name__ == "__main__":
++    import dbus
++    print(json.dumps(transaction(dbus.SystemBus(), sys.argv[1:])))
+diff --git a/orion/test_probe.py b/orion/test_probe.py
+new file mode 100644
+index 0000000..061eed9
+--- /dev/null
++++ b/orion/test_probe.py
+@@ -0,0 +1,50 @@
++import probe
++from unittest.mock import Mock
++import unittest
++
++
++class Orion(unittest.TestCase):
++    def setUp(self):
++        self.data = {"/EmergencyCharge/BatteryVoltage": 12, "/Connected": 1, "/FirmwareVersion": 0x115ff, "/ProductId": 0xa3f0,
++                     "/Dc/In/I": 0, probe.CONTROL: 2, "/EmergencyCharge/ChargingCountdown": 0,
++                     "/EmergencyCharge/BlockedCountdown": 0}
++        self.bus = Mock()
++        self.bus.list_names.return_value = ["com.victronenergy.alternator.mock"]
++        self.bus.get_name_owner.return_value = ":1.5"
++        self.write = self.bus.call_blocking
++        self.write.return_value = 0
++
++        def item(owner, path, **kwargs):
++            result = Mock()
++            result.GetValue.return_value = self.data[path]
++            return result
++        self.bus.get_object.side_effect = item
++        self.addCleanup(setattr, probe, 'COMMISSIONED', False)
++
++    def test_control(self):
++        start = [":1.5", "Start"]
++        probe.transaction(self.bus, start)
++        self.write.assert_not_called()
++        probe.COMMISSIONED = True
++        probe.transaction(self.bus, start)
++        self.data.update({probe.CONTROL: 3, "/EmergencyCharge/ChargingCountdown": 900, "/Dc/In/I": -12.3})
++        self.assertEqual(probe.transaction(self.bus)['amps'], -12.3)
++        probe.transaction(self.bus, start)
++        probe.transaction(self.bus, [":1.5", "Stop"])
++        self.data["/EmergencyCharge/BlockedCountdown"] = 300
++        probe.transaction(self.bus, [":1.5", "Stop"])
++        self.assertEqual([x.args[5][0] for x in self.write.call_args_list], [3, 2])
++
++        for call in self.write.call_args_list:
++            self.assertEqual(call.args[:5], (":1.5", "/EmergencyCharge/Control",
++                                            "com.victronenergy.BusItem", "SetValue", "v"))
++
++    def test_loss(self):
++        probe.COMMISSIONED = True
++        for key in [probe.CONTROL, "/EmergencyCharge/ChargingCountdown", "/EmergencyCharge/BlockedCountdown"]:
++            value = self.data.pop(key)
++            probe.transaction(self.bus, [":1.5", "Start"])
++            self.data[key] = value
++        self.bus.list_names.return_value.append("com.victronenergy.dcdc.other")
++        probe.transaction(self.bus, [":1.5", "Start"])
++        self.write.assert_not_called()
+diff --git a/scripts/build-flow.js b/scripts/build-flow.js
+index 3e21ae4..6f27d2f 100644
+--- a/scripts/build-flow.js
++++ b/scripts/build-flow.js
+@@ -2855 +2855 @@ autotermSession.func = autotermSession.func
+-    "return [{ topic: 'autoterm.init', payload: packet('AA03000004') }, info(), null, null];")
++    "return [[{ reset: true, topic: 'autoterm.reset' }, { topic: 'autoterm.init', payload: packet('AA03000004') }], info(), null, null];")
+diff --git a/tests/autoterm-runtime.cjs b/tests/autoterm-runtime.cjs
+new file mode 100644
+index 0000000..934fb2f
+--- /dev/null
++++ b/tests/autoterm-runtime.cjs
+@@ -0,0 +1,55 @@
++// NODE_PATH points to an isolated install of node-red and node-red-node-test-helper.
++const assert = require('node:assert/strict')
++const helper = require('node-red-node-test-helper')
++const delay = require('@node-red/nodes/core/function/89-delay.js')
++const fn = require('@node-red/nodes/core/function/10-function.js')
++const wait = require('node:timers/promises').setTimeout
++const flows = require('../dist/CamperControl_NodeRED.json')
++const session = '152e2fdda301b9e4', queue = '19bb36cb2ea4a5c4'
++const state = '12f9ef01215ad8d3', serial = 'de71d27b69b0462f'
++const select = id => structuredClone(flows.find(n => n.id === id))
++const nodes = [session, queue, state].map(select)
++assert.deepEqual(nodes[0].wires[3], [serial])
++assert.deepEqual(nodes[1].wires, [[serial]])
++assert.deepEqual(nodes[2].wires[0], [session])
++nodes[2].wires[1] = []
++nodes[0].wires[2] = []
++nodes.push({id:serial,type:'helper',z:nodes[0].z})
++helper.init(require.resolve('node-red'))
++async function test() {
++  await helper.load([fn,delay],nodes)
++  const tx = helper.getNode(session), controller = helper.getNode(state)
++  const seen = []
++  helper.getNode(serial).on('input',m => seen.push(m.payload[4]))
++  const ctx = tx.context().flow
++  const send = code => tx.receive({topic:'autoterm.tx',payload:Buffer.from([170,3,0,0,code,0,0])})
++  ctx.set('autotermSession',{ready:true,lastRx:Date.now()})
++  ctx.set('autotermPersistent',{cfg:{frostEnabled:false},lastMaintenanceRun:123})
++  tx.receive({topic:'session.start'})
++  await wait(60)
++  controller.receive({topic:'tick'})
++  controller.receive({topic:'ui',payload:{action:'start'}})
++  send(1)
++  await wait(1200)
++  assert.deepEqual(seen,[4], 'restart must only initialize')
++  assert.equal(ctx.get('autotermSession').ready,false)
++  assert.equal(ctx.get('autotermPersistent').lastMaintenanceRun,123)
++  ctx.set('autotermSession',{ready:true,lastRx:Date.now()})
++  send(1); send(17); send(17)
++  await wait(1250)
++  assert.deepEqual(seen,[4,17], 'latest wins')
++  send(1)
++  controller.receive({topic:'ui',payload:{action:'stop'}})
++  await wait(150)
++  assert.deepEqual(seen,[4,17,3], 'stop bypasses delay')
++  await wait(2200)
++  assert.deepEqual(seen,[4,17,3], 'no replay after stop')
++  // A session re-initialisation does not recreate the Delay node.
++  // Place a pending start immediately ahead of the reset.
++  send(1)
++  tx.receive({topic:'session.start'})
++  await wait(2200)
++  assert.deepEqual(seen,[4,17,3,4], 'no pending start may precede a fresh handshake')
++  console.log('AUTOTERM PASS',require('node-red/package.json').version,seen)
++}
++test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>helper.unload())
+diff --git a/tests/climate-restart.mjs b/tests/climate-restart.mjs
+new file mode 100644
+index 0000000..94e7386
+--- /dev/null
++++ b/tests/climate-restart.mjs
+@@ -0,0 +1,37 @@
++import assert from 'node:assert/strict'
++import fs from 'node:fs'
++
++const flows = JSON.parse(fs.readFileSync(new URL('../dist/CamperControl_NodeRED.json', import.meta.url)))
++const source = flows.find(n=>n.id==='ec5c5c0618d69359').func
++const run = new Function('msg','flow',source)
++
++function burst(controlMode, stale, frost=false) {
++  const values = new Map([
++    ['camperConfig',{climateAutomation:{enabled:controlMode==='auto',controlMode},
++      coldProtection:{enabled:frost}}],
++    ['cfg',{setpoint:22,frostEnabled:frost,frostTemp:3,frostStop:5,frostPower:4}],
++    ['state',{running:frost,startedByFrost:frost,cooling:false}],
++    ['climateAutomationState',{controlMode:'auto',enabled:true,demand:stale?'heat':'idle',
++      heaterOwned:stale,roomTemperature:14,sensorOnline:true}]
++  ])
++  const flow = {get:key=>values.get(key),set:(key,x)=>values.set(key,x)}
++  const actions = []
++  for (let i=0;i<100;i++) {
++    const [heater] = run({payload:{state:{roomTemp:14}}},flow)
++    for (const msg of heater || []) actions.push(msg.payload.action)
++  }
++  return {actions,state:flow.get('climateAutomationState')}
++}
++
++for (const mode of ['manual','off']) {
++  for (const frost of [false,true]) {
++    const {actions,state} = burst(mode,true,frost)
++    assert.deepEqual(actions,[],mode + ' must not replay old demand or stop frost protection')
++    assert.equal(state.demand,'idle')
++    assert.equal(state.heaterOwned,false)
++  }
++}
++console.log('PASS manual/off, 400 synthetic stale feedback events, frost preserved')
++assert.equal(burst('auto',false).actions.filter(x=>x==='start').length,1)
++assert.equal(burst('auto',true).actions.filter(x=>x==='start').length,0)
++console.log('PASS auto: one new start, no retry while running feedback is missing, no restored heat replay')
+diff --git a/tests/climate-runtime.cjs b/tests/climate-runtime.cjs
+new file mode 100644
+index 0000000..15237b9
+--- /dev/null
++++ b/tests/climate-runtime.cjs
+@@ -0,0 +1,29 @@
++// Feed the deployed Function node directly. No real outputs, D-Bus or timers.
++const assert = require('node:assert/strict')
++const helper = require('node-red-node-test-helper')
++const fn = require('@node-red/nodes/core/function/10-function.js')
++const {setTimeout: wait} = require('node:timers/promises')
++const climate = require('../dist/CamperControl_NodeRED.json').find(n => n.id === 'ec5c5c0618d69359')
++assert.deepEqual(climate.wires[0],['12f9ef01215ad8d3'])
++climate.wires = [['sink'],[],[],[]]
++helper.init(require.resolve('node-red'))
++
++async function run() {
++  await helper.load(fn,[climate,{type:'helper',id:'sink',z:climate.z}])
++  const node = helper.getNode(climate.id)
++  const flow = node.context().flow
++  const actions = []
++  helper.getNode('sink').on('input', m => actions.push(m.payload.action))
++  flow.set('state',{running:false,cooling:false})
++  flow.set('cfg',{setpoint:22,frostEnabled:false,frostTemp:3,frostStop:5,frostPower:4})
++  for (const [mode,previous] of [['off','heat'],['manual','heat'],['auto','heat'],['auto','idle']]) {
++    flow.set('camperConfig',{climateAutomation:{controlMode:mode,enabled:mode==='auto'}})
++    flow.set('climateAutomationState',{demand:previous,heaterOwned:previous==='heat'})
++    for (let i=0;i<100;i++) node.receive({payload:{state:{roomTemp:14}}})
++    await wait(250)
++    assert.equal(flow.get('climateAutomationState').controlMode,mode)
++    assert.deepEqual(actions, previous==='idle' ? ['set','start'] : [])
++  }
++  console.log('Climate flow PASS',require('node-red/package.json').version,actions)
++}
++run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>helper.unload())
+diff --git a/tests/heating-loop.cjs b/tests/heating-loop.cjs
+new file mode 100644
+index 0000000..b442c5e
+--- /dev/null
++++ b/tests/heating-loop.cjs
+@@ -0,0 +1,74 @@
++// The only reachable output is a test helper. No serial or Victron module loaded.
++const assert = require('node:assert/strict')
++const helper = require('node-red-node-test-helper')
++const delay = require('@node-red/nodes/core/function/89-delay.js')
++const fn = require('@node-red/nodes/core/function/10-function.js')
++const wait = require('node:timers/promises').setTimeout
++const flows = require('../dist/CamperControl_NodeRED.json')
++const session = '152e2fdda301b9e4', queue = '19bb36cb2ea4a5c4'
++const state = '12f9ef01215ad8d3', serial = 'de71d27b69b0462f', climate = 'ec5c5c0618d69359'
++const keep = [session, queue, state, climate]
++const nodes = keep.map(id => structuredClone(flows.find(n => n.id === id)))
++for (const node of nodes) {
++  assert.ok(['function','delay'].includes(node.type))
++  node.wires = node.wires.map(port=>port.filter(id=>keep.includes(id)||id===serial))
++}
++assert.deepEqual(nodes.map(n=>n.wires),[
++  [[queue],[state],[],[serial]],[[serial]],[[session],[climate]],[[state],[],[],[]]
++])
++nodes.push({id:serial,type:'helper',z:nodes[0].z})
++helper.init(require.resolve('node-red'))
++async function test() {
++  await helper.load([fn,delay],nodes)
++  const tx = helper.getNode(session), controller = helper.getNode(state)
++  const seen = []
++  helper.getNode(serial).on('input',m => seen.push(m.payload[4]))
++  const flow = tx.context().flow
++  const mode = controlMode => flow.set('camperConfig',{climateAutomation:{
++    enabled:controlMode==='auto',controlMode,targetTemperature:22
++  }})
++  const cold = () => controller.receive({topic:'ruuvi3',payload:{temp:14,seen:Date.now()}})
++  const battery = value => controller.receive({topic:'batteryVoltage',payload:{value,seen:Date.now()}})
++  // A stale active demand and a stale ready session must not start a heater.
++  mode('off')
++  flow.set('autotermSession',{ready:true,lastRx:Date.now()})
++  flow.set('climateAutomationState',{controlMode:'auto',demand:'heat',heaterOwned:true})
++  flow.set('cfg',{frostEnabled:false,frostTemp:3,frostStop:5,frostPower:4,setpoint:22})
++  tx.receive({topic:'session.start'})
++  await wait(100)
++  cold()
++  battery(12.9)
++  await wait(1150)
++  assert.deepEqual(seen,[4])
++  assert.equal(flow.get('climateAutomationState').demand,'idle')
++  assert.equal(flow.get('autotermSession').ready,false)
++  flow.set('autotermSession',{ready:true,lastRx:Date.now()})
++  controller.receive({topic:'session',payload:{ready:true}})
++  await wait(100)
++  // Low voltage veto is authoritative, recovery must never release a queued start.
++  battery(10)
++  await wait(70)
++  mode('auto')
++  cold()
++  await wait(140)
++  assert.match(flow.get('state').warning,/Batteriespannung/)
++  battery(12.9)
++  await wait(1150)
++  assert.deepEqual(seen,[4])
++  // Explicit mode change creates a genuinely new demand.
++  mode('manual')
++  cold()
++  await wait(90)
++  mode('auto')
++  for (let i=0;i<100;i++) cold()
++  await wait(2250)
++  assert.deepEqual(seen,[4,1])
++  controller.receive({topic:'ui',payload:{action:'stop'}})
++  await wait(150)
++  assert.deepEqual(seen,[4,1,3])
++  for (let i=0;i<20;i++) cold()
++  await wait(1200)
++  assert.deepEqual(seen,[4,1,3])
++  console.log('Heating loop PASS',require('node-red/package.json').version,seen)
++}
++test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>helper.unload())
+diff --git a/tests/orion-bus.cjs b/tests/orion-bus.cjs
+new file mode 100644
+index 0000000..2e9c793
+--- /dev/null
++++ b/tests/orion-bus.cjs
+@@ -0,0 +1,70 @@
++const assert = require('node:assert/strict')
++const fs = require('node:fs')
++const {execFile} = require('node:child_process')
++const wait = require('node:timers/promises').setTimeout
++const helper = require('node-red-node-test-helper')
++const node = require('../dist/orion.json').find(n => n.type === 'camper-orion')
++const adapter = require('../orion/orion.js')
++const dir = process.env.CAMPER_FAKE_DIR
++const run = (mode, ...args) => new Promise((resolve,reject) =>
++  execFile(process.env.CAMPER_TEST_PYTHON, ['-B',__dirname+(process.env.CAMPER_OFFLINE ? '/orion-message.py' : '/orion-bus.py'),mode,...args],
++    {timeout:2500},(err,data)=>err ? reject(err) : resolve(JSON.parse(data))))
++let panel,server
++async function until(ok) {
++  for(let i=0;i<160;i++){if(ok()) return; await wait(50)}
++  throw Error('timeout '+JSON.stringify(panel))
++}
++async function fixture(op,writes) {
++  fs.writeFileSync(dir+'/temp',op)
++  fs.renameSync(dir+'/temp',dir+'/request')
++  await until(()=>fs.existsSync(dir+'/state'))
++  assert.deepEqual(JSON.parse(fs.readFileSync(dir+'/state')),writes)
++  fs.unlinkSync(dir+'/state')
++}
++helper.init(require.resolve('node-red'))
++async function load() {
++  panel = {}
++  await helper.load(RED=>adapter.register(RED,(args,done)=>run('simulate',...args).then(done)),
++    [node,{id:'cc_orion_view',type:'helper',z:node.z}])
++  server=helper.getNode(node.id)
++  helper.getNode('cc_orion_view').on('input',m=>panel=m.payload)
++  await until(()=>panel.id)
++}
++function confirm(id,action){server.receive({payload:{confirm:id,action}})}
++async function test(){
++  const owner = process.env.CAMPER_FAKE_OWNER
++  assert.ok(!(await run('locked')).action)
++  await run('locked',owner,'Start')
++  await run('simulate',':0.0','Start')
++  await load()
++  const stale=panel.id
++  await fixture('lost',[])
++  await until(()=>!panel.id)
++  await fixture('back',[])
++  await until(()=>panel.id)
++  confirm(stale,'Start')
++  const start=panel.id
++  confirm(start,'Start')
++  confirm(start,'Start')
++  await until(()=>panel.action==='Stop')
++  assert.equal(panel.amps,-1.8)
++  assert.match(panel.text,/900 s/)
++  const stop=panel.id
++  await helper.unload()
++  await load()
++  confirm(start,'Start')
++  confirm(stop,'Stop')
++  await fixture('check',[3])
++  confirm(panel.id,'Stop')
++  await until(()=>panel.text.includes('300 s'))
++  assert.ok(!panel.id)
++  await run('simulate',owner,'Start')
++  await fixture('timeout',[3,2])
++  await helper.unload()
++  await load()
++  confirm(start,'Start')
++  await wait(1750)
++  await fixture('check',[3,2])
++  console.log('BusItem + Node-RED PASS',require('node-red/package.json').version)
++}
++test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>helper.unload())
+diff --git a/tests/orion-bus.py b/tests/orion-bus.py
+new file mode 100644
+index 0000000..83c366f
+--- /dev/null
++++ b/tests/orion-bus.py
+@@ -0,0 +1,91 @@
++"""Private session bus only. Never substitute a system bus or production device."""
++import dbus
++import dbus.service
++from dbus.mainloop.glib import DBusGMainLoop
++from gi.repository import GLib
++import sys, os, json, subprocess, tempfile
++from pathlib import Path
++
++SELF = Path(__file__).resolve()
++SERVICE = 'com.victronenergy.alternator.campertest'
++IFACE = 'com.victronenergy.BusItem'
++C = '/EmergencyCharge/Control'
++T = '/EmergencyCharge/ChargingCountdown'
++B = '/EmergencyCharge/BlockedCountdown'
++if not os.environ.get('DBUS_SESSION_BUS_ADDRESS') or os.environ.get('DBUS_SYSTEM_BUS_ADDRESS') != 'unix:path=/nonexistent-camper-test':
++    sys.exit('Use dbus-run-session with the system bus disabled')
++DBusGMainLoop(set_as_default=True)
++bus = dbus.SessionBus()
++if len(sys.argv)>1:
++    sys.path.insert(0,str(SELF.parents[1]/'orion'))
++    import probe
++    assert not probe.COMMISSIONED
++    # Only permit a synthetic service owned by the parent test process.
++    owner = bus.get_name_owner(SERVICE)
++    assert int(bus.get_unix_user(owner)) == os.getuid()
++    pid = bus.call_blocking('org.freedesktop.DBus','/org/freedesktop/DBus','org.freedesktop.DBus',
++                            'GetConnectionUnixProcessID','s',(owner,))
++    if str(pid) != os.environ['CAMPER_FAKE_PID']:
++        raise RuntimeError('Unexpected service')
++    class FakeOnly:
++        def list_names(self): return [SERVICE]
++        def get_name_owner(self,name):
++            assert name == SERVICE
++            return bus.get_name_owner(name)
++        def get_object(self,target,*a,**kw):
++            assert target == owner
++            return bus.get_object(target,*a,**kw)
++        def call_blocking(self,target,*a,**kw):
++            assert target == owner
++            return bus.call_blocking(target,*a,**kw)
++    probe.COMMISSIONED = sys.argv[1]=='simulate'
++    print(json.dumps(probe.transaction(FakeOnly(),sys.argv[2:])))
++    sys.exit()
++
++class Item(dbus.service.Object):
++    def __init__(self, path):
++        super().__init__(bus,path)
++        self.path=path
++
++    @dbus.service.method(IFACE,in_signature='',out_signature='v')
++    def GetValue(self):
++        return data[self.path]
++
++    @dbus.service.method(IFACE,in_signature='v',out_signature='i')
++    def SetValue(self, value):
++        assert self.path == C and type(value) is dbus.Int32 and value.variant_level == 1
++        assert data['/Connected'] == 1 and data[B]==0
++        assert (data[C],value) in [(2,3),(3,2)]
++        writes.append(int(value))
++        data.update({C:int(value),T:900 if value==3 else 0,B:300 if value==2 else 0,
++                     '/Dc/In/I':-1.8 if value==3 else 0.0})
++        return 0
++
++writes=[]
++data = {'/ProductId':0xa3f0, '/FirmwareVersion':0x115ff, '/Connected':1, '/Dc/In/I':0.0,
++        C:2, T:0, B:0, '/EmergencyCharge/BatteryVoltage':12.2}
++items=[Item(path) for path in data]
++name=dbus.service.BusName(SERVICE,bus,do_not_queue=True)
++loop=GLib.MainLoop()
++with tempfile.TemporaryDirectory() as folder:
++    folder=Path(folder)
++    env=dict(os.environ,CAMPER_FAKE_PID=str(os.getpid()),CAMPER_FAKE_DIR=str(folder),
++             CAMPER_TEST_PYTHON=sys.executable, CAMPER_FAKE_OWNER=bus.get_unique_name())
++    proc=subprocess.Popen(['node',str(SELF.with_suffix('.cjs'))],env=env)
++    def tick():
++        if proc.poll() is not None:
++            loop.quit()
++            return False
++        f=folder/'request'
++        if f.exists():
++            op=f.read_text()
++            f.unlink()
++            if op=='lost': data['/Connected']=0
++            if op=='back': data['/Connected']=1
++            if op=='timeout': data[B]=0
++            (folder/'state').write_text(json.dumps(writes))
++        return True
++    GLib.timeout_add(25,tick)
++    loop.run()
++    assert proc.returncode==0 and writes==[3,2], (proc.returncode,writes)
++    print('BusItem.SetValue(v) exactly',writes)
+diff --git a/tests/orion-message.py b/tests/orion-message.py
+new file mode 100644
+index 0000000..d76e09b
+--- /dev/null
++++ b/tests/orion-message.py
+@@ -0,0 +1,70 @@
++"""Exercise real libdbus method/variant marshalling in memory, without opening a bus."""
++from pathlib import Path
++import os,sys,json,tempfile,time,subprocess
++import dbus.lowlevel as low
++import dbus
++SELF=Path(__file__).resolve()
++sys.path.insert(0,str(SELF.parents[1]/'orion'))
++import probe
++owner=':1.56'
++C=probe.CONTROL
++T='/EmergencyCharge/ChargingCountdown'
++B='/EmergencyCharge/BlockedCountdown'
++assert not probe.COMMISSIONED
++class MockBus:
++    def list_names(self):
++        return ['com.victronenergy.alternator.test']
++    def get_name_owner(self,name):
++        return owner
++    def get_object(self,target,path,introspect):
++        assert target==owner and not introspect
++        class Item:
++            def GetValue(self,dbus_interface,timeout):
++                method=low.MethodCallMessage(target,path,dbus_interface,'GetValue')
++                reply=low.SignalMessage(path,dbus_interface,"SyntheticValue")
++                reply.append(state[path],signature='v')
++                return reply.get_args_list()[0]
++        return Item()
++    def call_blocking(self,target,path,interface,method,sig,args,timeout):
++        assert (target,path,interface,method,sig)==(owner,C,'com.victronenergy.BusItem','SetValue','v')
++        msg=low.MethodCallMessage(target,path,interface,method)
++        msg.append(*args,signature=sig)
++        v,=msg.get_args_list()
++        assert type(v) is dbus.Int32 and v.variant_level==1 and state[B]==0 and state['/Connected']==1
++        assert (state[C],v) in ((2,3),(3,2))
++        state['writes'].append(int(v))
++        state.update({C:int(v),T:900 if v==3 else 0,B:300 if v==2 else 0,'/Dc/In/I':-1.8 if v==3 else 0.0})
++        save()
++        return dbus.Int32(0)
++
++def save():
++    tmp=folder/'saving'
++    tmp.write_text(json.dumps(state))
++    tmp.replace(folder/'db')
++if len(sys.argv)>1:
++    folder=Path(os.environ['CAMPER_FAKE_DIR'])
++    state=json.loads((folder/'db').read_text())
++    probe.COMMISSIONED=sys.argv[1]=='simulate'
++    print(json.dumps(probe.transaction(MockBus(),sys.argv[2:])))
++    sys.exit()
++with tempfile.TemporaryDirectory() as d:
++    folder=Path(d)
++    state={'writes':[],'/ProductId':0xa3f0,'/Connected':1,'/FirmwareVersion':0x115ff,
++           '/Dc/In/I':0.0,C:2,T:0,B:0,'/EmergencyCharge/BatteryVoltage':12.1}
++    save()
++    env=dict(os.environ,CAMPER_OFFLINE='1',CAMPER_FAKE_DIR=d,CAMPER_TEST_PYTHON=sys.executable,CAMPER_FAKE_OWNER=owner)
++    proc=subprocess.Popen(['node',str(SELF.with_name('orion-bus.cjs'))],env=env)
++    while proc.poll() is None:
++        time.sleep(0.02)
++        request=folder/'request'
++        if request.exists():
++            state=json.loads((folder/'db').read_text())
++            command=request.read_text()
++            request.unlink()
++            if command=='lost': state['/Connected']=0
++            if command=='back': state['/Connected']=1
++            if command=='timeout': state[B]=0
++            save()
++            (folder/'response').write_text(json.dumps(state['writes']))
++            (folder/'response').replace(folder/'state')
++    assert proc.returncode==0 and json.loads((folder/'db').read_text())['writes']==[3,2]
+diff --git a/tests/orion-runtime.cjs b/tests/orion-runtime.cjs
+new file mode 100644
+index 0000000..15d5405
+--- /dev/null
++++ b/tests/orion-runtime.cjs
+@@ -0,0 +1,51 @@
++const assert = require('node:assert/strict')
++const helper = require('node-red-node-test-helper')
++const {parse,compileTemplate} = require('@vue/compiler-sfc')
++const flow = require('../dist/orion.json')
++const {descriptor} = parse(flow.find(n=>n.type==='ui-template').format)
++assert.deepEqual(compileTemplate({source:descriptor.template.content,id:'panel',filename:'panel.vue'}).errors,[])
++const ui = new Function(descriptor.script.content.replace('export default','return'))()
++const wait = require('node:timers/promises').setTimeout
++const writes = []
++let data = {owner:'mock',text:'bereit',action:'Start',amps:0}
++const probe = (args,done) => {
++  if (args.length) writes.push(args)
++  done(data)
++}
++helper.init(require.resolve('node-red'))
++async function test() {
++  const node = flow.find(n=>n.type==='camper-orion')
++  await helper.load(RED=>require('../orion/orion.js').register(RED,probe),
++    [node,{id:'cc_orion_view',type:'helper',z:node.z}])
++  const server = helper.getNode(node.id)
++  const panel = {...ui.data(),...ui.methods,$socket:{connected:true},send:m=>server.receive(m)}
++  helper.getNode('cc_orion_view').on('input',m=>{panel.msg=m;ui.watch.msg.call(panel,m)})
++  await wait(1700)
++  assert.ok(panel.live && panel.msg.payload.id)
++  const stale = panel.msg.payload.id
++  panel.pending = stale
++  panel.offline()
++  panel.confirmOnce()
++  data = {text:'offline'}
++  await wait(1600)
++  data = {owner:'new',action:'Start',text:'bereit'}
++  await wait(1600)
++  server.receive({payload:{confirm:stale,action:'Start'}})
++  assert.deepEqual(writes,[])
++  panel.request()
++  const id = panel.pending
++  assert.ok(id)
++  assert.deepEqual(writes,[])
++  panel.confirmOnce()
++  server.receive({payload:{confirm:id,action:'Start'}})
++  await wait(1600)
++  assert.deepEqual(writes,[['new','Start']])
++  data = {owner:'new',action:'Stop',text:'Ladephase'}
++  await wait(1700)
++  panel.request()
++  panel.request()
++  assert.deepEqual(writes,[['new','Start'],['new','Stop']])
++  clearTimeout(panel.timer)
++  console.log('Orion PASS',require('node-red/package.json').version)
++}
++test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>helper.unload())
+diff --git a/tests/test-campercontrol-dbus.py b/tests/test-campercontrol-dbus.py
+index c756e36..bca6529 100644
+--- a/tests/test-campercontrol-dbus.py
++++ b/tests/test-campercontrol-dbus.py
+@@ -263,0 +264,10 @@ class CamperControlDbusContractTest(unittest.TestCase):
++    def test_sharing_has_no_network_details_or_untrusted_overrides(self):
++        details = dict(timestamp="1800000000", bridge_forward="1", nat_wlan0=1,
++                       nat_eth0="0", internet_reachable=None, forwarding=True,
++                       address="example.invalid", networks=["simulated"], ssid="test")
++        case = {"system":{"service":details},"sharing":{"enabled":True}}
++        self.assertEqual(json.loads(MODULE.compact_state(case)["sharing"]),
++                         dict(sample=1800000000, bridge_forward=1, nat_wlan0=1, nat_eth0=0))
++        for item in [None, "missing", [], {"timestamp": "future"}, {"timestamp": True}]:
++            self.assertEqual(MODULE.compact_state({"system":{"service":item}})["sharing"], "{}")
++
+diff --git a/tests/test-device-http-bounded.py b/tests/test-device-http-bounded.py
+index 847c2d2..0a4823a 100644
+--- a/tests/test-device-http-bounded.py
++++ b/tests/test-device-http-bounded.py
+@@ -88 +88,2 @@ class BoundedDeviceHttpTest(unittest.TestCase):
+-            host, port, method, path = MODULE._target(["indevolt", address])
++            host, port, method, path, body = MODULE._target(["indevolt", address])
++            self.assertEqual(body, b"")
